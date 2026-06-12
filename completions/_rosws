@@ -1,0 +1,131 @@
+#compdef rosws
+# ============================================================================
+#  Completion for rosws (ros2-supercharged)
+#  Adapted from Butakus/ros2-env (originally mfaerevaag/wd).
+# ============================================================================
+
+zstyle ':completion::complete:rosws:*:descriptions' format '%B%d%b'
+zstyle ':completion::complete:rosws:*:commands' group-name commands
+zstyle ':completion::complete:rosws:*:workspaces_list' group-name workspaces_list
+zstyle ':completion::complete:rosws::' list-grouped
+
+function _rosws() {
+  local ROS2SC_CONFIG=${ROS2SC_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/ros2-supercharged}
+  local _WS_FILE=$ROS2SC_CONFIG/workspaces
+  local ret=1
+
+  local -a workspaces_list
+  [[ -e $_WS_FILE ]] && workspaces_list=( ${(f)"$(< $_WS_FILE)"} )
+  local i
+  for ((i = 1; i <= $#workspaces_list; i++)); do
+    workspaces_list[$i]=$(sed 's/:/ --> /2g' <<<"$workspaces_list[$i]")
+  done
+
+  local -a ros_distros=(
+    ardent bouncy crystal dashing eloquent
+    foxy galactic humble iron jazzy kilted rolling
+  )
+  local -a ros_rmw_vendors=(
+    rmw_fastrtps_cpp rmw_cyclonedds_cpp rmw_zenoh_cpp rmw_connextdds
+  )
+
+  typeset -A rosws_workspaces
+  if [[ -e $_WS_FILE ]]; then
+    local line arr ws_name ws_path
+    while read -r line; do
+      [[ -z "$line" ]] && continue
+      arr=(${(s,:,)line})
+      ws_name=${arr[1]}
+      ws_path=${arr[-1]/#\~/$HOME}
+      rosws_workspaces[$ws_name]=$ws_path
+    done < $_WS_FILE
+  fi
+
+  local -a commands=(
+    'activate:Activate the given workspace'
+    'add:Register the current directory as a workspace'
+    'rm:Remove the given workspace'
+    'list:List all registered workspaces'
+    'show:Show details of a workspace'
+    'path:Print the path to a workspace'
+    'cd:cd into a workspace (and optional subdir)'
+    'clean:Drop workspaces whose directory no longer exists'
+    'scan:fzf-discover workspaces under a directory'
+    'default:Get/set/unset the auto-activated default workspace'
+    'distro:Source a ROS 2 distro (jazzy, rolling, etc.)'
+    'domain:Set and persist the ROS_DOMAIN_ID (0-250)'
+    'rmw:Set and persist the RMW implementation'
+    'help:Show help'
+  )
+  local -a default_subcommands=(
+    'set:Set the default workspace'
+    'unset:Unset the default workspace'
+  )
+
+  _arguments -C \
+    '1: :->first_arg' \
+    '2: :->second_arg' \
+    '3: :->third_arg' \
+    '*: :->rem_args' \
+    && ret=0
+
+  local command=$words[2]
+  local ws_name=$words[3]
+
+  case $state in
+    first_arg)
+      _describe -t workspaces_list "Workspaces" workspaces_list && ret=0
+      _describe -t commands "Commands" commands && ret=0
+      ;;
+    second_arg)
+      case $command in
+        rm|activate|show|path|cd)
+          _describe -t rosws_workspaces "Workspaces" workspaces_list && ret=0
+          ;;
+        add)
+          _message 'Workspace name (defaults to current dir name)' && ret=0
+          ;;
+        default)
+          _describe -t workspaces_list "Workspaces" workspaces_list && ret=0
+          _describe -t default_subcommands "Subcommands" default_subcommands && ret=0
+          ;;
+        distro)
+          _describe -t ros_distros "ROS 2 Distros" ros_distros && ret=0
+          ;;
+        rmw)
+          _describe -t ros_rmw_vendors "RMW vendors" ros_rmw_vendors && ret=0
+          ;;
+        domain)
+          _message 'ROS_DOMAIN_ID between 0 and 250' && ret=0
+          ;;
+        scan)
+          _path_files -/ && ret=0
+          ;;
+      esac
+      ;;
+    third_arg)
+      case $command in
+        add)
+          _describe -t ros_distros "ROS 2 Distros" ros_distros && ret=0
+          ;;
+        default)
+          [[ $words[3] == "set" ]] && { _describe -t rosws_workspaces "Workspaces" workspaces_list && ret=0; }
+          ;;
+        cd)
+          if [[ -v rosws_workspaces[$ws_name] ]]; then
+            _path_files -W "(${rosws_workspaces[$ws_name]})" -/ && ret=0
+          fi
+          ;;
+      esac
+      ;;
+    rem_args)
+      case $command in
+        add) _path_files -/ && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return $ret
+}
+
+_rosws "$@"

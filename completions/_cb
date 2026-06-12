@@ -1,0 +1,81 @@
+#compdef cb colcon_clean
+# ============================================================================
+#  Completion for cb / colcon_clean (ros2-supercharged)
+#  First arg: a registered workspace. Remaining args: forwarded to colcon
+#  build via its native argcomplete. Adapted from Butakus/ros2-env.
+# ============================================================================
+
+zstyle ':completion::complete:cb:*:descriptions' format '%B%d%b'
+zstyle ':completion::complete:cb:*:workspaces_list' group-name workspaces_list
+zstyle ':completion::complete:cb::' list-grouped
+
+function _cb() {
+  local ROS2SC_CONFIG=${ROS2SC_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/ros2-supercharged}
+  local _WS_FILE=$ROS2SC_CONFIG/workspaces
+  local ret=1
+
+  local -a workspaces_list
+  [[ -e $_WS_FILE ]] && workspaces_list=( ${(f)"$(< $_WS_FILE)"} )
+  local i
+  for ((i = 1; i <= $#workspaces_list; i++)); do
+    workspaces_list[$i]=$(sed 's/:/ --> /2g' <<<"$workspaces_list[$i]")
+  done
+
+  typeset -A rosws_workspaces
+  if [[ -e $_WS_FILE ]]; then
+    local line arr ws_name ws_path
+    while read -r line; do
+      [[ -z "$line" ]] && continue
+      arr=(${(s,:,)line})
+      ws_name=${arr[1]}
+      ws_path=${arr[-1]/#\~/$HOME}
+      rosws_workspaces[$ws_name]=$ws_path
+    done < $_WS_FILE
+  fi
+
+  _arguments -C \
+    '1: :->first_arg' \
+    '*: :->rem_args' \
+    && ret=0
+
+  local ws_name=$words[2]
+  local -a colcon_args
+  local cursor_point_diff
+
+  if [[ ${words[2]} == --* ]]; then
+    state="rem_args"
+    ws_name=$ROS2SC_ACTIVE_WS
+    colcon_args=(${words[@]:1})
+    cursor_point_diff=10
+  else
+    colcon_args=(${words[@]:2})
+    cursor_point_diff=$((12 - ${#words[2]} - 3))
+  fi
+
+  if [[ $state == first_arg ]]; then
+    _describe -t workspaces_list "Workspaces" workspaces_list && ret=0
+  else
+    local fake_buffer="colcon build ${colcon_args[@]}"
+    local fake_cursor_point=$((CURSOR + cursor_point_diff))
+
+    local ws_path
+    [[ -v rosws_workspaces[$ws_name] ]] && ws_path=$rosws_workspaces[$ws_name]
+
+    local completions
+    completions=($(cd "${ws_path:-$PWD}" && \
+        IFS=$'\013' \
+        COMP_LINE="$fake_buffer" \
+        COMP_POINT="$fake_cursor_point" \
+        _ARGCOMPLETE_SHELL="zsh" \
+        _ARGCOMPLETE=1 \
+        _ARGCOMPLETE_SUPPRESS_SPACE=1 \
+        colcon 8>&1 9>&2 1>/dev/null 2>&1
+      ))
+    local -a completions_list=(${(ps/\013/)completions})
+    _describe "Colcon arguments" completions_list -o nosort && ret=0
+  fi
+
+  return $ret
+}
+
+_cb "$@"
